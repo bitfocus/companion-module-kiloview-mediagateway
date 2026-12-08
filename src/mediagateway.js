@@ -20,6 +20,12 @@ class MediaGateway {
 		this.owner.log(level, message)
 	}
 
+	logTraffic(message) {
+		if (this.owner && this.owner.config && this.owner.config.verbose === true) {
+			this.log('debug', message)
+		}
+	}
+
 	constructor(owner, ip, username, password, protocol = 'http', port = 99, timeout = 2000, useAuth = true) {
 		this.owner = owner
 		this.connection_info = {
@@ -53,6 +59,7 @@ class MediaGateway {
 		return new Promise((resolve, reject) => {
 			const isHttps = this.connection_info.protocol === 'https'
 			const urlObj = new URL(`${this.baseURL}${path}`)
+			const requestPath = urlObj.pathname + urlObj.search
 			const headers = {
 				'Content-Type': 'application/json',
 				Connection: 'keep-alive',
@@ -72,6 +79,9 @@ class MediaGateway {
 				headers,
 			}
 
+			const requestBody = data && method === 'POST' ? JSON.stringify(data) : undefined
+			this.logTraffic(`HTTP request: ${method} ${requestPath}${requestBody ? ` ${requestBody}` : ''}`)
+
 			let settled = false
 			const settle = (fn, value) => {
 				if (!settled) {
@@ -86,9 +96,13 @@ class MediaGateway {
 					body += chunk
 				})
 				res.on('end', () => {
+					this.logTraffic(`HTTP response: ${method} ${requestPath} ${res.statusCode} ${body}`)
+
 					if (res.statusCode >= 400) {
 						let error = new Error(`HTTP ${res.statusCode}: ${body || res.statusMessage || ''}`)
-						error.name = 'MediaGatewayError'
+						error.name = res.statusCode === 401 ? 'MediaGatewayAuthError' : 'MediaGatewayHttpError'
+						error.code = `HTTP_${res.statusCode}`
+						error.statusCode = res.statusCode
 						settle(reject, error)
 						return
 					}
@@ -102,17 +116,22 @@ class MediaGateway {
 			})
 
 			req.on('error', (err) => {
+				this.logTraffic(`HTTP request failed: ${method} ${requestPath} ${err.message}`)
 				let error = new Error(err.message)
-				error.name = 'MediaGatewayError'
+				error.name = 'MediaGatewayNetworkError'
+				error.code = err.code || 'NETWORK_ERROR'
+				error.cause = err
 				settle(reject, error)
 			})
 
 			req.setTimeout(this.timeout, () => {
-				req.destroy(new Error(`Request timed out after ${this.timeout}ms`))
+				const timeoutError = new Error(`Request timed out after ${this.timeout}ms`)
+				timeoutError.code = 'ETIMEDOUT'
+				req.destroy(timeoutError)
 			})
 
-			if (data && method === 'POST') {
-				req.write(JSON.stringify(data))
+			if (requestBody) {
+				req.write(requestBody)
 			}
 
 			req.end()
@@ -124,42 +143,35 @@ class MediaGateway {
 	}
 
 	async authorize() {
-		try {
-			const { username, password } = this.connection_info
+		const { username, password } = this.connection_info
 
-			const params = {
-				username: username,
-				password: password,
-			}
+		const params = {
+			username: username,
+			password: password,
+		}
 
-			let result = await this._request('POST', '/users/login', params, false)
+		let result = await this._request('POST', '/users/login', params, false)
 
-			if (result && result.result !== 'ok') {
-				let error = new Error(result.msg || 'Authorization failed')
-				error.name = 'MediaGatewayError'
-				throw error
-			}
-
-			if (result.data && result.data.token) {
-				this.session = {
-					token: result.data.token,
-				}
-				this.alias = result.data.alias || username
-				this.authorized = true
-				return true
-			} else {
-				let error = new Error('No token in login response')
-				error.name = 'MediaGatewayError'
-				throw error
-			}
-		} catch (error) {
-			if (error.name !== 'MediaGatewayError') {
-				let newError = new Error('Could not reach device')
-				newError.name = 'MediaGatewayError'
-				throw newError
-			}
+		if (!result || result.result !== 'ok') {
+			let error = new Error(result?.msg || 'Authorization failed')
+			error.name = 'MediaGatewayAuthError'
+			error.code = 'LOGIN_REJECTED'
 			throw error
 		}
+
+		if (result.data && result.data.token) {
+			this.session = {
+				token: result.data.token,
+			}
+			this.alias = result.data.alias || username
+			this.authorized = true
+			return true
+		}
+
+		let error = new Error('No token in login response')
+		error.name = 'MediaGatewayError'
+		error.code = 'INVALID_LOGIN_RESPONSE'
+		throw error
 	}
 
 	async authGet(url, params = {}) {

@@ -36,7 +36,6 @@ This module will allow you to control Kiloview Media Gateway devices(MG300V2/RMG
 
 - **Add Preview Source** — Assign a stream to a preview position. Options: Preview Position, Stream (dropdowns)
 - **Remove Preview Source** — Remove a source from a preview position. Options: Preview Position (dropdown)
-- **Preview Sources** — Select and view a preview source. Options: Preview Source (dropdown)
 
 ### Decode Source
 

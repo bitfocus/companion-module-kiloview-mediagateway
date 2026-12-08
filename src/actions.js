@@ -488,22 +488,6 @@ module.exports = {
 			},
 		}
 
-		actions.previewSources = {
-			name: 'Preview Sources',
-			options: [
-				{
-					type: 'dropdown',
-					label: 'Preview Source',
-					id: 'preview_id',
-					default: self.CHOICES_PREVIEW_SOURCES[0]?.id || 'null',
-					choices: self.CHOICES_PREVIEW_SOURCES,
-				},
-			],
-			callback: async function (action) {
-				self.log('info', 'Preview source selected: ' + action.options.preview_id)
-			},
-		}
-
 		actions.addSourceGroup = {
 			name: 'Add Source Group',
 			options: [

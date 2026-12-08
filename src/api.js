@@ -45,7 +45,7 @@ module.exports = {
 					if (generation !== self._connectionGeneration) {
 						return
 					}
-					if (error.name === 'MediaGatewayError') {
+					if (error.name === 'MediaGatewayAuthError') {
 						self.log('error', 'Authorization failed. Check your username and password and try again.')
 						self.updateStatus(InstanceStatus.ConnectionFailure, 'Authorization Failed. See log.')
 					} else {
